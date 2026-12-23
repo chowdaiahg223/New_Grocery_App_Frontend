@@ -1,0 +1,98 @@
+
+.top-bar {
+  background: #198754;
+  color: white;
+  padding: 8px 0;
+  font-size: 13px;
+}
+
+.fresh-navbar {
+  background: #ffffff;
+  padding: 15px 0;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+
+.navbar-brand {
+  font-size: 27px;
+  font-weight: 800;
+}
+
+.brand-fresh {
+  color: #198754;
+}
+
+.brand-cart {
+  color: #f5a623;
+}
+
+.search-box {
+  display: flex;
+  flex: 1;
+  max-width: 350px;
+  border: 1px solid #198754;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.search-box input {
+  border: none;
+  box-shadow: none;
+}
+
+.search-box button {
+  background: #198754;
+  color: white;
+  border: none;
+  padding: 0 18px;
+}
+
+.fresh-navbar .nav-link {
+  color: #333;
+  font-weight: 500;
+  margin: 0 5px;
+}
+
+.fresh-navbar .nav-link:hover,
+.fresh-navbar .nav-link.active {
+  color: #198754;
+}
+
+.login-btn {
+  background: #198754;
+  color: white;
+  padding: 9px 16px;
+  border-radius: 5px;
+  text-decoration: none;
+  margin-left: 10px;
+}
+
+.login-btn:hover {
+  background: #146c43;
+  color: white;
+}
+
+.location-bar {
+  background: #f3f8f4;
+  color: #198754;
+  padding: 10px 0;
+  font-size: 14px;
+}
+
+.location-bar svg {
+  margin-right: 8px;
+}
+
+@media (max-width: 991px) {
+  .fresh-navbar .navbar-nav {
+    align-items: flex-start !important;
+  }
+
+  .login-btn {
+    display: inline-block;
+    margin: 10px 0;
+  }
+
+  .search-box {
+    max-width: 100%;
+  }
+}
