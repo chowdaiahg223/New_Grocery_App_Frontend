@@ -1,0 +1,25 @@
+.wishlist-heart-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 50%;
+  background: #fff;
+  color: #e64b58;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 17px;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .1);
+  transition: .3s;
+  z-index: 2;
+}
+
+.wishlist-heart-btn:hover {
+  background: #e64b58;
+  color: white;
+  transform: scale(1.1);
+}
