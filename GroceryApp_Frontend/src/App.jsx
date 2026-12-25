@@ -21,6 +21,8 @@ import Dashboard from './Pages/Dashboard';
 import Wishlist from './Pages/Wishlist';
 import Notifications from './Pages/Notifications';
 import Admin from './Pages/Admin';
+import Payment from "./Pages/Payment";
+import Tracker from './Pages/Tracker';
 
 function App() {
   return (
@@ -46,7 +48,8 @@ function App() {
 <Route path="/wishlist" element={<Wishlist />} />
 <Route path="/notifications" element={<Notifications />} />
 <Route path="/admin" element={<Admin />} />
-
+<Route path="/payment" element={<Payment />} />
+<Route path="/tracker/:id" element={<Tracker />} />
           {/* Page not found */}
           <Route
             path="*"

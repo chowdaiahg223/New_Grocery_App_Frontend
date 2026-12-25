@@ -15,7 +15,10 @@ import {
   FaMapMarkerAlt,
   FaCalendarAlt,
   FaRupeeSign,
-  FaExclamationCircle
+  FaExclamationCircle,
+  FaTruck,
+  FaClipboardCheck,
+  FaCreditCard
 } from 'react-icons/fa';
 
 import api from '../Services/Api';
@@ -24,7 +27,7 @@ import './Admin.css';
 function Admin() {
   const navigate = useNavigate();
 
-  const [admin, setAdmin] = useState(() => {
+  const [admin] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('user') || 'null');
     } catch {
@@ -40,9 +43,13 @@ function Admin() {
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState('All');
 
-  const role = String(admin?.role ?? admin?.Role ?? '').toLowerCase();
+  const role = String(admin?.role ?? admin?.Role ?? '')
+    .trim()
+    .toLowerCase();
+
   const isAdmin = role === 'admin';
 
+  // Read camelCase or PascalCase API properties.
   const getValue = (obj, camel, pascal) =>
     obj?.[camel] ?? obj?.[pascal];
 
@@ -50,36 +57,112 @@ function Admin() {
     getValue(order, 'orderId', 'OrderId');
 
   const getStatus = order =>
-    String(getValue(order, 'orderStatus', 'OrderStatus') || 'Pending');
+    String(
+      getValue(order, 'orderStatus', 'OrderStatus') || 'Pending'
+    );
 
-  const getItems = order =>
-    getValue(order, 'orderItems', 'OrderItems') || [];
+  // Get order products.
+  const getItems = order => {
+    const items =
+      order?.items ??
+      order?.Items ??
+      order?.orderItems ??
+      order?.OrderItems ??
+      [];
 
-  // Load every customer's orders.
-  const fetchOrders = useCallback(async () => {
+    return Array.isArray(items) ? items : [];
+  };
+
+  // Customer details.
+  const getCustomerName = order => {
+    const customer = getValue(order, 'user', 'User');
+
+    return (
+      getValue(order, 'customerName', 'CustomerName') ||
+      getValue(customer, 'fullName', 'FullName') ||
+      `Customer ${getValue(order, 'userId', 'UserId') ?? ''}`
+    );
+  };
+
+  const getCustomerEmail = order => {
+    const customer = getValue(order, 'user', 'User');
+
+    return (
+      getValue(order, 'customerEmail', 'CustomerEmail') ||
+      getValue(customer, 'email', 'Email') ||
+      'Email unavailable'
+    );
+  };
+
+  // Payment information.
+  const getPayment = order =>
+    getValue(order, 'payment', 'Payment') || {};
+
+  const getPaymentStatus = order => {
+    const payment = getPayment(order);
+
+    const apiPaymentStatus =
+      getValue(order, 'paymentStatus', 'PaymentStatus') ||
+      getValue(payment, 'paymentStatus', 'PaymentStatus');
+
+    const orderStatus = getStatus(order).toLowerCase();
+
+    // Display Completed when the order has been delivered.
+    if (orderStatus === 'delivered') {
+      return 'Completed';
+    }
+
+    if (orderStatus === 'failed') {
+      return apiPaymentStatus || 'Failed';
+    }
+
+    if (orderStatus === 'cancelled') {
+      return apiPaymentStatus || 'Cancelled';
+    }
+
+    return apiPaymentStatus || 'Pending';
+  };
+
+  const getPaymentMethod = order => {
+    const payment = getPayment(order);
+
+    return (
+      getValue(order, 'paymentMethod', 'PaymentMethod') ||
+      getValue(payment, 'paymentMethod', 'PaymentMethod') ||
+      'Not available'
+    );
+  };
+
+  // Load all customer orders.
+  const fetchOrders = useCallback(async (showLoader = true) => {
     if (!isAdmin) {
       setLoading(false);
       return;
     }
 
     try {
-      setLoading(true);
+      if (showLoader) setLoading(true);
       setError('');
 
-      // Requires GET /api/Orders to return all orders.
       const response = await api.get('/Orders');
+      const responseData = response.data;
 
-      const data = response.data?.data ?? response.data;
+      const data =
+        Array.isArray(responseData) ? responseData :
+        Array.isArray(responseData?.data) ? responseData.data :
+        Array.isArray(responseData?.orders) ? responseData.orders :
+        Array.isArray(responseData?.Orders) ? responseData.Orders :
+        Array.isArray(responseData?.result) ? responseData.result :
+        [];
 
-      setOrders(Array.isArray(data) ? data : []);
+      setOrders(data);
     } catch (err) {
       console.error('Admin orders error:', err);
 
       setError(
         err.response?.data?.message ||
-        (typeof err.response?.data === 'string'
-          ? err.response.data
-          : 'Unable to load customer orders. Check your Orders API.')
+        err.response?.data?.title ||
+        'Unable to load customer orders. Please check the Orders API.'
       );
     } finally {
       setLoading(false);
@@ -100,11 +183,72 @@ function Admin() {
     fetchOrders();
   }, [admin, isAdmin, navigate, fetchOrders]);
 
-  // Update order status.
-  const updateOrderStatus = async (orderId, status) => {
-    const action = status === 'Confirmed' ? 'accept' : 'reject';
+  // Next available order action.
+  const getNextAction = status => {
+    switch (status.trim().toLowerCase()) {
+      case 'pending':
+        return [
+          {
+            status: 'Confirmed',
+            label: 'Accept Order',
+            type: 'accept'
+          },
+          {
+            status: 'Failed',
+            label: 'Reject Order',
+            type: 'reject'
+          }
+        ];
 
-    if (!window.confirm(`Are you sure you want to ${action} order #${orderId}?`)) {
+      case 'confirmed':
+        return [
+          {
+            status: 'Processing',
+            label: 'Start Processing',
+            type: 'processing'
+          }
+        ];
+
+      case 'processing':
+        return [
+          {
+            status: 'Shipped',
+            label: 'Mark as Shipped',
+            type: 'shipped'
+          }
+        ];
+
+      case 'shipped':
+        return [
+          {
+            status: 'Delivered',
+            label: 'Mark as Delivered',
+            type: 'delivered'
+          }
+        ];
+
+      default:
+        return [];
+    }
+  };
+
+  // Update order status.
+  const updateOrderStatus = async (orderId, newStatus) => {
+    const actionMessages = {
+      Confirmed: 'accept',
+      Failed: 'reject',
+      Processing: 'start processing',
+      Shipped: 'mark as shipped',
+      Delivered: 'mark as delivered'
+    };
+
+    const action = actionMessages[newStatus] || 'update';
+
+    if (
+      !window.confirm(
+        `Are you sure you want to ${action} order #${orderId}?`
+      )
+    ) {
       return;
     }
 
@@ -113,24 +257,23 @@ function Admin() {
       setError('');
       setSuccess('');
 
-      // Requires PUT /api/Orders/{id}/status.
-      await api.put(`/Orders/${orderId}/status`, {
-        orderStatus: status
+      const response = await api.put(`/Orders/${orderId}/status`, {
+        orderStatus: newStatus
       });
 
       setSuccess(
-        `Order #${orderId} has been ${status === 'Confirmed' ? 'accepted' : 'rejected'}.`
+        response.data?.message ||
+        `Order #${orderId} updated to ${newStatus} successfully.`
       );
 
-      await fetchOrders();
+      await fetchOrders(false);
     } catch (err) {
       console.error('Order status update error:', err);
 
       setError(
         err.response?.data?.message ||
-        (typeof err.response?.data === 'string'
-          ? err.response.data
-          : 'Unable to update order status.')
+        err.response?.data?.title ||
+        `Unable to update order #${orderId}.`
       );
     } finally {
       setUpdatingId(null);
@@ -146,40 +289,56 @@ function Admin() {
     order => getStatus(order).toLowerCase() === 'confirmed'
   ).length;
 
-  const failedCount = orders.filter(
-    order => getStatus(order).toLowerCase() === 'failed'
+  const processingCount = orders.filter(
+    order => getStatus(order).toLowerCase() === 'processing'
+  ).length;
+
+  const shippedCount = orders.filter(
+    order => getStatus(order).toLowerCase() === 'shipped'
+  ).length;
+
+  const deliveredCount = orders.filter(
+    order => getStatus(order).toLowerCase() === 'delivered'
+  ).length;
+
+  const failedCount = orders.filter(order =>
+    ['failed', 'cancelled'].includes(
+      getStatus(order).toLowerCase()
+    )
   ).length;
 
   const totalRevenue = orders
-    .filter(order => getStatus(order).toLowerCase() === 'confirmed')
+    .filter(order =>
+      ['confirmed', 'processing', 'shipped', 'delivered'].includes(
+        getStatus(order).toLowerCase()
+      )
+    )
     .reduce((total, order) => {
       return total + Number(
         getValue(order, 'totalAmount', 'TotalAmount') || 0
       );
     }, 0);
 
-  // Search and filter.
+  // Search and filters.
   const filteredOrders = useMemo(() => {
     return orders.filter(order => {
       const orderId = String(getOrderId(order) ?? '');
-      const customer = getValue(order, 'user', 'User');
-
-      const customerName =
-        getValue(customer, 'fullName', 'FullName') || '';
-
-      const email =
-        getValue(customer, 'email', 'Email') || '';
+      const customerName = getCustomerName(order);
+      const email = getCustomerEmail(order);
 
       const searchText =
         `${orderId} ${customerName} ${email}`.toLowerCase();
 
-      const matchesSearch = searchText.includes(search.toLowerCase());
+      const matchesSearch = searchText.includes(
+        search.trim().toLowerCase()
+      );
 
       const status = getStatus(order).toLowerCase();
 
       const matchesFilter =
         activeFilter === 'All' ||
-        status === activeFilter.toLowerCase();
+        status === activeFilter.toLowerCase() ||
+        (activeFilter === 'Failed' && status === 'cancelled');
 
       return matchesSearch && matchesFilter;
     });
@@ -195,7 +354,35 @@ function Admin() {
       : parsed.toLocaleString();
   };
 
-  // Admin access check.
+  const formatCurrency = amount =>
+    `₹${Number(amount || 0).toFixed(2)}`;
+
+  const getAddressText = address => {
+    if (!address) return 'Address unavailable';
+
+    if (typeof address === 'string') return address;
+
+    return [
+      getValue(address, 'addressLine', 'AddressLine'),
+      getValue(address, 'city', 'City'),
+      getValue(address, 'state', 'State'),
+      getValue(address, 'postalCode', 'PostalCode')
+    ].filter(Boolean).join(', ') || 'Address unavailable';
+  };
+
+  const getProductName = item => {
+    const product = getValue(item, 'product', 'Product');
+
+    return (
+      getValue(item, 'productName', 'ProductName') ||
+      getValue(product, 'productName', 'ProductName') ||
+      'Product'
+    );
+  };
+
+  const getPaymentClass = status =>
+    String(status).toLowerCase().replace(/\s+/g, '-');
+
   if (!admin || !isAdmin) {
     return (
       <div className="admin-access-denied">
@@ -216,15 +403,19 @@ function Admin() {
         {/* Header */}
         <div className="admin-header">
           <div>
-            <span className="admin-eyebrow">FRESHCART MANAGEMENT</span>
+            <span className="admin-eyebrow">
+              FRESHCART MANAGEMENT
+            </span>
             <h1>Admin Dashboard</h1>
-            <p>Manage customer orders and update order statuses.</p>
+            <p>
+              Manage customer orders and track every delivery stage.
+            </p>
           </div>
 
           <button
             type="button"
             className="admin-refresh-btn"
-            onClick={fetchOrders}
+            onClick={() => fetchOrders()}
             disabled={loading}
           >
             <FaSyncAlt className={loading ? 'admin-spinning' : ''} />
@@ -232,19 +423,30 @@ function Admin() {
           </button>
         </div>
 
-        {/* Feedback */}
+        {/* Alerts */}
         {error && (
           <div className="admin-alert admin-alert-error">
             <FaExclamationCircle />
-            {error}
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError('')}
+              aria-label="Close error"
+            >
+              ×
+            </button>
           </div>
         )}
 
         {success && (
           <div className="admin-alert admin-alert-success">
             <FaCheckCircle />
-            {success}
-            <button onClick={() => setSuccess('')} aria-label="Close">
+            <span>{success}</span>
+            <button
+              type="button"
+              onClick={() => setSuccess('')}
+              aria-label="Close success"
+            >
               ×
             </button>
           </div>
@@ -268,7 +470,7 @@ function Admin() {
               <FaClock />
             </div>
             <div>
-              <span>Pending Orders</span>
+              <span>Pending</span>
               <h2>{pendingCount}</h2>
             </div>
           </div>
@@ -278,8 +480,38 @@ function Admin() {
               <FaCheckCircle />
             </div>
             <div>
-              <span>Confirmed Orders</span>
+              <span>Confirmed</span>
               <h2>{confirmedCount}</h2>
+            </div>
+          </div>
+
+          <div className="admin-stat-card">
+            <div className="admin-stat-icon processing">
+              <FaClipboardCheck />
+            </div>
+            <div>
+              <span>Processing</span>
+              <h2>{processingCount}</h2>
+            </div>
+          </div>
+
+          <div className="admin-stat-card">
+            <div className="admin-stat-icon shipped">
+              <FaTruck />
+            </div>
+            <div>
+              <span>Shipped</span>
+              <h2>{shippedCount}</h2>
+            </div>
+          </div>
+
+          <div className="admin-stat-card">
+            <div className="admin-stat-icon delivered">
+              <FaCheckCircle />
+            </div>
+            <div>
+              <span>Delivered</span>
+              <h2>{deliveredCount}</h2>
             </div>
           </div>
 
@@ -288,7 +520,7 @@ function Admin() {
               <FaTimesCircle />
             </div>
             <div>
-              <span>Failed Orders</span>
+              <span>Failed / Cancelled</span>
               <h2>{failedCount}</h2>
             </div>
           </div>
@@ -298,14 +530,14 @@ function Admin() {
               <FaRupeeSign />
             </div>
             <div>
-              <span>Confirmed Order Value</span>
-              <h2>₹{totalRevenue.toFixed(2)}</h2>
+              <span>Accepted Order Value</span>
+              <h2>{formatCurrency(totalRevenue)}</h2>
             </div>
           </div>
 
         </div>
 
-        {/* Orders section */}
+        {/* Customer Orders */}
         <section className="admin-orders-section">
 
           <div className="admin-orders-heading">
@@ -320,14 +552,22 @@ function Admin() {
                 type="text"
                 placeholder="Search order, customer or email..."
                 value={search}
-                onChange={e => setSearch(e.target.value)}
+                onChange={event => setSearch(event.target.value)}
               />
             </div>
           </div>
 
           {/* Filters */}
           <div className="admin-filters">
-            {['All', 'Pending', 'Confirmed', 'Failed'].map(filter => (
+            {[
+              'All',
+              'Pending',
+              'Confirmed',
+              'Processing',
+              'Shipped',
+              'Delivered',
+              'Failed'
+            ].map(filter => (
               <button
                 type="button"
                 key={filter}
@@ -342,6 +582,7 @@ function Admin() {
             ))}
           </div>
 
+          {/* Loading */}
           {loading ? (
             <div className="admin-loading">
               <div className="admin-spinner"></div>
@@ -351,7 +592,9 @@ function Admin() {
             <div className="admin-empty">
               <FaBoxOpen />
               <h3>No Orders Found</h3>
-              <p>There are no orders matching your search or filter.</p>
+              <p>
+                There are no orders matching your search or selected filter.
+              </p>
             </div>
           ) : (
             <div className="admin-orders-list">
@@ -361,31 +604,48 @@ function Admin() {
                 const status = getStatus(order);
                 const items = getItems(order);
 
-                const customer = getValue(order, 'user', 'User');
-                const address = getValue(order, 'address', 'Address');
+                const address = getValue(
+                  order,
+                  'address',
+                  'Address'
+                );
 
-                const customerName =
-                  getValue(customer, 'fullName', 'FullName') ||
-                  `Customer ${getValue(order, 'userId', 'UserId') ?? ''}`;
-
-                const email =
-                  getValue(customer, 'email', 'Email') || 'Email unavailable';
+                const customerName = getCustomerName(order);
+                const email = getCustomerEmail(order);
 
                 const amount = Number(
                   getValue(order, 'totalAmount', 'TotalAmount') || 0
                 );
 
-                const orderDate =
-                  getValue(order, 'orderDate', 'OrderDate');
+                const orderDate = getValue(
+                  order,
+                  'orderDate',
+                  'OrderDate'
+                );
 
-                const statusClass = status.toLowerCase();
+                const statusClass = status
+                  .toLowerCase()
+                  .replace(/\s+/g, '-');
+
+                const actions = getNextAction(status);
+                const isUpdating = updatingId === orderId;
+
+                const paymentStatus = getPaymentStatus(order);
+                const paymentMethod = getPaymentMethod(order);
+                const paymentClass = getPaymentClass(paymentStatus);
 
                 return (
-                  <article className="admin-order-card" key={orderId}>
+                  <article
+                    className="admin-order-card"
+                    key={orderId}
+                  >
 
+                    {/* Order header */}
                     <div className="admin-order-top">
                       <div>
-                        <span className="admin-order-label">ORDER ID</span>
+                        <span className="admin-order-label">
+                          ORDER ID
+                        </span>
                         <h3>#{orderId}</h3>
                       </div>
 
@@ -394,6 +654,7 @@ function Admin() {
                       </span>
                     </div>
 
+                    {/* Order details */}
                     <div className="admin-order-details">
 
                       <div className="admin-detail-block">
@@ -417,7 +678,7 @@ function Admin() {
                         <FaRupeeSign />
                         <div>
                           <span>Order Amount</span>
-                          <strong>₹{amount.toFixed(2)}</strong>
+                          <strong>{formatCurrency(amount)}</strong>
                         </div>
                       </div>
 
@@ -425,16 +686,25 @@ function Admin() {
                         <FaMapMarkerAlt />
                         <div>
                           <span>Delivery Address</span>
+                          <strong>{getAddressText(address)}</strong>
+                        </div>
+                      </div>
+
+                      {/* Payment status */}
+                      <div className="admin-detail-block admin-payment-detail">
+                        <FaCreditCard />
+                        <div>
+                          <span>Payment Status</span>
+
                           <strong>
-                            {address
-                              ? [
-                                  getValue(address, 'addressLine', 'AddressLine'),
-                                  getValue(address, 'city', 'City'),
-                                  getValue(address, 'state', 'State'),
-                                  getValue(address, 'postalCode', 'PostalCode')
-                                ].filter(Boolean).join(', ')
-                              : 'Address unavailable'}
+                            <span className={`admin-payment-badge ${paymentClass}`}>
+                              {paymentStatus}
+                            </span>
                           </strong>
+
+                          <small>
+                            Method: {paymentMethod}
+                          </small>
                         </div>
                       </div>
 
@@ -443,18 +713,14 @@ function Admin() {
                     {/* Products */}
                     <div className="admin-order-products">
                       <h4>
-                        <FaBoxOpen /> Ordered Products ({items.length})
+                        <FaBoxOpen />
+                        Ordered Products ({items.length})
                       </h4>
 
                       {items.length > 0 ? (
                         <div className="admin-product-list">
                           {items.map((item, index) => {
-                            const product = getValue(item, 'product', 'Product');
-
-                            const productName =
-                              getValue(product, 'productName', 'ProductName') ||
-                              getValue(item, 'productName', 'ProductName') ||
-                              'Product';
+                            const productName = getProductName(item);
 
                             const quantity = Number(
                               getValue(item, 'quantity', 'Quantity') || 0
@@ -464,18 +730,21 @@ function Admin() {
                               getValue(item, 'unitPrice', 'UnitPrice') || 0
                             );
 
+                            const itemId = getValue(
+                              item,
+                              'orderItemId',
+                              'OrderItemId'
+                            );
+
                             return (
                               <div
                                 className="admin-product-row"
-                                key={
-                                  getValue(item, 'orderItemId', 'OrderItemId') ||
-                                  index
-                                }
+                                key={itemId ?? `${orderId}-${index}`}
                               >
                                 <span>{productName}</span>
                                 <span>Qty: {quantity}</span>
                                 <strong>
-                                  ₹{(unitPrice * quantity).toFixed(2)}
+                                  {formatCurrency(unitPrice * quantity)}
                                 </strong>
                               </div>
                             );
@@ -483,7 +752,7 @@ function Admin() {
                         </div>
                       ) : (
                         <p className="admin-no-products">
-                          Product details unavailable.
+                          Product details are unavailable in the Orders API response.
                         </p>
                       )}
                     </div>
@@ -495,47 +764,53 @@ function Admin() {
                         to={`/order/${orderId}`}
                         className="admin-view-btn"
                       >
-                        <FaEye /> View Details
+                        <FaEye />
+                        View Details
                       </Link>
 
-                      {status.toLowerCase() === 'pending' && (
-                        <div className="admin-decision-actions">
-
-                          <button
-                            type="button"
-                            className="admin-accept-btn"
-                            onClick={() =>
-                              updateOrderStatus(orderId, 'Confirmed')
-                            }
-                            disabled={updatingId === orderId}
-                          >
-                            <FaCheckCircle />
-                            {updatingId === orderId
-                              ? 'Updating...'
-                              : 'Accept Order'}
-                          </button>
-
-                          <button
-                            type="button"
-                            className="admin-reject-btn"
-                            onClick={() =>
-                              updateOrderStatus(orderId, 'Failed')
-                            }
-                            disabled={updatingId === orderId}
-                          >
-                            <FaTimesCircle />
-                            Reject Order
-                          </button>
-
-                        </div>
-                      )}
-
-                      {status.toLowerCase() !== 'pending' && (
-                        <span className="admin-processed-label">
-                          <FaCheckCircle />
-                          Order processed
-                        </span>
-                      )}
+                      <div className="admin-workflow-actions">
+                        {actions.length > 0 ? (
+                          actions.map(action => (
+                            <button
+                              type="button"
+                              key={action.status}
+                              className={`admin-workflow-btn ${action.type}`}
+                              onClick={() =>
+                                updateOrderStatus(orderId, action.status)
+                              }
+                              disabled={isUpdating}
+                            >
+                              {isUpdating ? (
+                                <>
+                                  <FaSyncAlt className="admin-spinning" />
+                                  Updating...
+                                </>
+                              ) : (
+                                <>
+                                  {action.status === 'Confirmed' && <FaCheckCircle />}
+                                  {action.status === 'Failed' && <FaTimesCircle />}
+                                  {action.status === 'Processing' && <FaClipboardCheck />}
+                                  {action.status === 'Shipped' && <FaTruck />}
+                                  {action.status === 'Delivered' && <FaCheckCircle />}
+                                  {action.label}
+                                </>
+                              )}
+                            </button>
+                          ))
+                        ) : (
+                          <span className={`admin-processed-label ${statusClass}`}>
+                            {status.toLowerCase() === 'delivered' ? (
+                              <><FaCheckCircle /> Order Delivered</>
+                            ) : status.toLowerCase() === 'failed' ? (
+                              <><FaTimesCircle /> Order Failed</>
+                            ) : status.toLowerCase() === 'cancelled' ? (
+                              <><FaTimesCircle /> Order Cancelled</>
+                            ) : (
+                              <><FaCheckCircle /> No Further Action</>
+                            )}
+                          </span>
+                        )}
+                      </div>
 
                     </div>
 
@@ -547,7 +822,6 @@ function Admin() {
           )}
 
         </section>
-
       </div>
     </div>
   );

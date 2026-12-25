@@ -1,7 +1,5 @@
-
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-
+import React, { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   FaBoxOpen,
   FaShoppingBag,
@@ -12,198 +10,206 @@ import {
   FaCheckCircle,
   FaClock,
   FaTimes,
-  FaMapMarkerAlt
-} from 'react-icons/fa';
+  FaMapMarkerAlt,
+  FaExclamationCircle,
+} from "react-icons/fa";
 
-import api from '../Services/Api';
-import './Order.css';
+import api from "../Services/Api";
+import "./Order.css";
+
+// Supports both camelCase and PascalCase API properties
+const getValue = (obj, camelCase, pascalCase, fallback = "") => {
+  return obj?.[camelCase] ?? obj?.[pascalCase] ?? fallback;
+};
+
+// Gets order items regardless of the API response format
+const getOrderItems = (order) => {
+  const possibleItems = [
+    order?.items,
+    order?.Items,
+    order?.orderItems,
+    order?.OrderItems,
+  ];
+
+  const items = possibleItems.find(Array.isArray);
+  return items || [];
+};
+
+const formatCurrency = (amount) => {
+  return Number(amount || 0).toLocaleString("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  });
+};
+
+const formatDate = (date) => {
+  if (!date) return "Date unavailable";
+
+  const parsedDate = new Date(date);
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    return "Date unavailable";
+  }
+
+  return parsedDate.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+const getStatusIcon = (status) => {
+  switch (String(status).toLowerCase()) {
+    case "confirmed":
+      return <FaCheckCircle />;
+
+    case "cancelled":
+    case "failed":
+      return <FaTimes />;
+
+    default:
+      return <FaClock />;
+  }
+};
+
+const getProductName = (item) => {
+  return (
+    getValue(item, "productName", "ProductName") ||
+    getValue(
+      item?.product || item?.Product,
+      "productName",
+      "ProductName"
+    ) ||
+    "Product unavailable"
+  );
+};
+
+const getProductImage = (item) => {
+  return (
+    getValue(item, "imageUrl", "ImageUrl") ||
+    getValue(item?.product || item?.Product, "imageUrl", "ImageUrl") ||
+    ""
+  );
+};
 
 function Order() {
   const navigate = useNavigate();
 
-  const user = JSON.parse(localStorage.getItem('user') || 'null');
-  const userId = user?.userId ?? user?.UserId;
-
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  // Selected order for popup
+  const [error, setError] = useState("");
   const [selectedOrder, setSelectedOrder] = useState(null);
 
-  // Read camelCase and PascalCase API properties
-  const getValue = (obj, camel, pascal, fallback = '') => {
-    return obj?.[camel] ?? obj?.[pascal] ?? fallback;
-  };
-
-  // Currency format
-  const formatCurrency = (amount) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 2
-    }).format(Number(amount) || 0);
-  };
-
-  // Date format
-  const formatDate = (date) => {
-    if (!date) return 'Date unavailable';
-
-    const parsedDate = new Date(date);
-
-    if (Number.isNaN(parsedDate.getTime())) {
-      return 'Date unavailable';
-    }
-
-    return parsedDate.toLocaleString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-  };
-
-  // Status class
-  const getStatusClass = (status) => {
-    const value = String(status).toLowerCase();
-
-    if (value.includes('deliver')) return 'order-delivered';
-    if (value.includes('cancel')) return 'order-cancelled';
-    if (value.includes('pending')) return 'order-pending';
-    if (value.includes('process')) return 'order-processing';
-    if (value.includes('ship')) return 'order-shipped';
-    if (value.includes('confirm')) return 'order-confirmed';
-    if (value.includes('fail')) return 'order-failed';
-
-    return 'order-default-status';
-  };
-
-  // Status icon
-  const getStatusIcon = (status) => {
-    const value = String(status).toLowerCase();
-
-    if (
-      value.includes('deliver') ||
-      value.includes('confirm')
-    ) {
-      return <FaCheckCircle />;
-    }
-
-    if (value.includes('ship')) {
-      return <FaTruck />;
-    }
-
-    return <FaClock />;
-  };
-
-  // Get order items
-  const getOrderItems = (order) => {
-    return (
-      getValue(order, 'orderItems', 'OrderItems', []) ||
-      getValue(order, 'items', 'Items', []) ||
-      []
-    );
-  };
-
-  // Get product information
-  const getProductDetails = (item) => {
-    const product =
-      getValue(item, 'product', 'Product', {}) || {};
-
-    const productName =
-      getValue(product, 'productName', 'ProductName') ||
-      getValue(item, 'productName', 'ProductName', 'Product');
-
-    const image =
-      getValue(product, 'imageUrl', 'ImageUrl') ||
-      getValue(item, 'imageUrl', 'ImageUrl');
-
-    const quantity = Number(
-      getValue(item, 'quantity', 'Quantity', 0)
-    );
-
-    const unitPrice = Number(
-      getValue(item, 'unitPrice', 'UnitPrice') ??
-      getValue(product, 'price', 'Price', 0)
-    );
-
-    const subTotal = Number(
-      getValue(item, 'subTotal', 'SubTotal', unitPrice * quantity)
-    );
-
-    return {
-      productName,
-      image,
-      quantity,
-      unitPrice,
-      subTotal
-    };
-  };
-
-  // Fetch customer orders
   useEffect(() => {
-    const fetchOrders = async () => {
-      if (!userId) {
-        navigate('/login');
+    fetchOrders();
+  }, []);
+
+  const fetchOrders = async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const storedUser = localStorage.getItem("user");
+
+      if (!storedUser) {
+        navigate("/login");
         return;
       }
 
-      try {
-        setLoading(true);
-        setError('');
+      const user = JSON.parse(storedUser);
+      const userId = user?.userId ?? user?.UserId;
 
-        const response = await api.get(`/Orders/user/${userId}`);
-
-        const data = response.data?.data ?? response.data;
-
-        setOrders(Array.isArray(data) ? data : []);
-      } catch (err) {
-        console.error('Error loading orders:', err);
-
-        setError(
-          err.response?.data?.message ||
-          'Unable to load your orders. Please try again.'
-        );
-      } finally {
-        setLoading(false);
+      if (!userId) {
+        setError("Unable to identify your account. Please log in again.");
+        return;
       }
-    };
 
-    fetchOrders();
-  }, [userId, navigate]);
+      const response = await api.get(`/Orders/user/${userId}`);
 
-  // Close popup with Escape key
-  useEffect(() => {
-    const handleEscape = (event) => {
-      if (event.key === 'Escape') {
-        setSelectedOrder(null);
-      }
-    };
+      const responseData = response.data;
 
-    window.addEventListener('keydown', handleEscape);
+      // Support either an array or an object containing an orders array.
+      const orderList = Array.isArray(responseData)
+        ? responseData
+        : responseData?.orders ||
+          responseData?.Orders ||
+          responseData?.data ||
+          responseData?.Data ||
+          [];
 
-    return () => {
-      window.removeEventListener('keydown', handleEscape);
-    };
-  }, []);
+      // Normalize order items so every card receives an array.
+      const normalizedOrders = orderList.map((order) => {
+        const items = getOrderItems(order);
 
-  // Open order details popup
+        return {
+          ...order,
+          items,
+          orderItems: items,
+        };
+      });
+
+      console.log("Orders API response:", responseData);
+      console.log("Normalized orders:", normalizedOrders);
+
+      setOrders(normalizedOrders);
+    } catch (err) {
+      console.error("Orders loading error:", err);
+
+      setError(
+        err.response?.data?.message ||
+        err.response?.data ||
+        "Unable to load your orders. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleViewDetails = (order) => {
     setSelectedOrder(order);
   };
 
-  // Close popup
-  const closeOrderDetails = () => {
+  const closeDetails = () => {
     setSelectedOrder(null);
+  };
+
+  const getOrderId = (order) => {
+    return getValue(order, "orderId", "OrderId", order?.id ?? order?.Id);
+  };
+
+  const getOrderStatus = (order) => {
+    return getValue(order, "orderStatus", "OrderStatus", "Pending");
+  };
+
+  const getAddress = (order) => {
+    return order?.address || order?.Address || {};
+  };
+
+  const getTotalAmount = (order) => {
+    return getValue(order, "totalAmount", "TotalAmount", 0);
+  };
+
+  const getTotalQuantity = (items) => {
+    return items.reduce((total, item) => {
+      const quantity = Number(
+        getValue(item, "quantity", "Quantity", 1)
+      );
+
+      return total + (Number.isFinite(quantity) ? quantity : 0);
+    }, 0);
   };
 
   if (loading) {
     return (
-      <div className="my-orders-loading">
-        <div className="my-orders-spinner"></div>
-        <h3>Loading Your Orders...</h3>
-        <p>Please wait while we retrieve your order history.</p>
+      <div className="my-orders-page">
+        <div className="my-orders-loading">
+          <div className="orders-spinner"></div>
+          <h3>Loading your orders...</h3>
+          <p>Please wait while we fetch your order details.</p>
+        </div>
       </div>
     );
   }
@@ -212,12 +218,16 @@ function Order() {
     <div className="my-orders-page">
       <div className="my-orders-container">
 
-        {/* HEADER */}
+        {/* Page Header */}
         <div className="my-orders-header">
           <div>
-            <span className="my-orders-tag">FRESHCART</span>
+            <span className="my-orders-subtitle">
+              FRESHCART ACCOUNT
+            </span>
+
             <h1>My Orders</h1>
-            <p>View and track all your previous purchases.</p>
+
+            <p>Track and manage all your grocery orders.</p>
           </div>
 
           <div className="my-orders-header-icon">
@@ -225,202 +235,212 @@ function Order() {
           </div>
         </div>
 
-        {/* ORDER COUNT */}
-        <div className="my-orders-count">
-          <div className="my-orders-count-icon">
-            <FaReceipt />
-          </div>
-
-          <div>
-            <strong>{orders.length}</strong>
-            <span>Total Orders</span>
-          </div>
-        </div>
-
-        {/* ERROR */}
+        {/* Error Message */}
         {error && (
           <div className="my-orders-error">
-            {error}
+            <FaExclamationCircle />
+            <span>{String(error)}</span>
+
+            <button type="button" onClick={fetchOrders}>
+              Retry
+            </button>
           </div>
         )}
 
-        {/* NO ORDERS */}
-        {!error && orders.length === 0 && (
-          <div className="my-orders-empty">
-            <div className="my-orders-empty-icon">
+        {/* Order Count */}
+        {!error && (
+          <div className="my-orders-summary">
+            <div className="my-orders-summary-icon">
               <FaBoxOpen />
             </div>
 
-            <h2>No Orders Yet</h2>
+            <div>
+              <h3>{orders.length}</h3>
+              <p>Total Orders</p>
+            </div>
+          </div>
+        )}
+
+        {/* Empty Orders */}
+        {!error && orders.length === 0 && (
+          <div className="my-orders-empty">
+            <div className="empty-orders-icon">
+              <FaShoppingBag />
+            </div>
+
+            <h2>No Orders Found</h2>
 
             <p>
-              You haven't placed any orders yet.
-              Start shopping and your orders will appear here.
+              You haven't placed any orders yet. Start shopping
+              and your orders will appear here.
             </p>
 
-            <Link to="/products" className="my-orders-shop-btn">
-              <FaShoppingBag />
+            <Link to="/products" className="continue-shopping-btn">
               Start Shopping
             </Link>
           </div>
         )}
 
-        {/* ORDER LIST */}
-        {orders.length > 0 && (
-          <div className="my-orders-list">
+        {/* Orders List */}
+        <div className="my-orders-list">
+          {orders.map((order, index) => {
+            const orderId = getOrderId(order);
+            const orderDate = getValue(
+              order,
+              "orderDate",
+              "OrderDate"
+            );
 
-            {orders.map((order, index) => {
-              const orderId = getValue(
-                order,
-                'orderId',
-                'OrderId',
-                index
-              );
+            const status = getOrderStatus(order);
+            const items = getOrderItems(order);
+            const address = getAddress(order);
 
-              const orderDate = getValue(
-                order,
-                'orderDate',
-                'OrderDate'
-              );
+            const itemCount = items.length;
+            const totalQuantity = getTotalQuantity(items);
 
-              const status = getValue(
-                order,
-                'orderStatus',
-                'OrderStatus',
-                'Pending'
-              );
+            return (
+              <div
+                className="my-order-card"
+                key={orderId || index}
+              >
+                {/* Order Header */}
+                <div className="my-order-card-header">
+                  <div>
+                    <span className="my-order-label">
+                      ORDER ID
+                    </span>
 
-              const total = getValue(
-                order,
-                'totalAmount',
-                'TotalAmount',
-                0
-              );
+                    <h3>#{orderId || "N/A"}</h3>
+                  </div>
 
-              const items = getOrderItems(order);
+                  <span
+                    className={`my-order-status ${String(status).toLowerCase()}`}
+                  >
+                    {getStatusIcon(status)}
+                    {status}
+                  </span>
+                </div>
 
-              const address =
-                getValue(order, 'address', 'Address', {}) || {};
-
-              const addressText = [
-                getValue(address, 'addressLine', 'AddressLine'),
-                getValue(address, 'city', 'City'),
-                getValue(address, 'state', 'State'),
-                getValue(address, 'postalCode', 'PostalCode')
-              ].filter(Boolean).join(', ');
-
-              return (
-                <div className="my-order-card" key={orderId}>
-
-                  {/* CARD HEADER */}
-                  <div className="my-order-card-header">
-                    <div className="my-order-number">
-                      <span>ORDER ID</span>
-                      <strong>#{orderId}</strong>
-                    </div>
-
-                    <div className={`my-order-status ${getStatusClass(status)}`}>
-                      {getStatusIcon(status)}
-                      <span>{status}</span>
+                {/* Order Information */}
+                <div className="my-order-info">
+                  <div className="my-order-info-item">
+                    <FaCalendarAlt />
+                    <div>
+                      <span>Order Date</span>
+                      <strong>{formatDate(orderDate)}</strong>
                     </div>
                   </div>
 
-                  {/* ORDER INFORMATION */}
-                  <div className="my-order-information">
-
-                    <div className="my-order-info-item">
-                      <FaCalendarAlt />
-                      <div>
-                        <span>Order Date</span>
-                        <strong>{formatDate(orderDate)}</strong>
-                      </div>
+                  <div className="my-order-info-item">
+                    <FaBoxOpen />
+                    <div>
+                      <span>Products</span>
+                      <strong>
+                        {itemCount} Product(s) / {totalQuantity} Item(s)
+                      </strong>
                     </div>
-
-                    <div className="my-order-info-item">
-                      <FaBoxOpen />
-                      <div>
-                        <span>Products</span>
-                        <strong>{items.length} Item(s)</strong>
-                      </div>
-                    </div>
-
-                    <div className="my-order-info-item">
-                      <FaReceipt />
-                      <div>
-                        <span>Total Amount</span>
-                        <strong className="my-order-price">
-                          {formatCurrency(total)}
-                        </strong>
-                      </div>
-                    </div>
-
                   </div>
 
-                  {/* PRODUCT PREVIEW */}
-                  <div className="my-order-products">
+                  <div className="my-order-info-item">
+                    <FaReceipt />
+                    <div>
+                      <span>Order Total</span>
+                      <strong className="my-order-total">
+                        {formatCurrency(getTotalAmount(order))}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
 
-                    {items.slice(0, 3).map((item, itemIndex) => {
-                      const product = getProductDetails(item);
-
-                      const itemId = getValue(
+                {/* Product Preview */}
+                <div className="my-order-products">
+                  {items.length > 0 ? (
+                    items.slice(0, 3).map((item, itemIndex) => {
+                      const productImage = getProductImage(item);
+                      const productName = getProductName(item);
+                      const quantity = getValue(
                         item,
-                        'orderItemId',
-                        'OrderItemId',
-                        itemIndex
+                        "quantity",
+                        "Quantity",
+                        1
                       );
 
                       return (
                         <div
                           className="my-order-product"
-                          key={itemId}
+                          key={
+                            getValue(
+                              item,
+                              "orderItemId",
+                              "OrderItemId",
+                              itemIndex
+                            )
+                          }
                         >
-                          <div className="my-order-product-image">
+                          {productImage ? (
+                            <img
+                              src={productImage}
+                              alt={productName}
+                              onError={(e) => {
+                                e.currentTarget.style.display = "none";
+                              }}
+                            />
+                          ) : (
+                            <div className="my-order-product-placeholder">
+                              <FaShoppingBag />
+                            </div>
+                          )}
 
-                            {product.image ? (
-                              <img
-                                src={product.image}
-                                alt={product.productName}
-                                onError={(e) => {
-                                  e.currentTarget.style.display = 'none';
-                                }}
-                              />
-                            ) : (
-                              <div className="my-order-image-fallback">
-                                <FaShoppingBag />
-                              </div>
-                            )}
-
-                          </div>
-
-                          <div className="my-order-product-details">
-                            <strong>{product.productName}</strong>
-                            <span>Quantity: {product.quantity}</span>
+                          <div>
+                            <strong>{productName}</strong>
+                            <span>Qty: {quantity}</span>
                           </div>
                         </div>
                       );
-                    })}
-
-                    {items.length > 3 && (
-                      <span className="my-order-more">
-                        +{items.length - 3} more
-                      </span>
-                    )}
-
-                  </div>
-
-                  {/* ADDRESS */}
-                  {addressText && (
-                    <div className="my-order-address">
-                      <strong>Delivery Address:</strong>
-                      <span>{addressText}</span>
-                    </div>
+                    })
+                  ) : (
+                    <p className="my-order-no-items">
+                      No product details were returned for this order.
+                    </p>
                   )}
 
-                  {/* CARD FOOTER */}
-                  <div className="my-order-card-footer">
-                    <span>
-                      {items.length} product(s) in this order
+                  {items.length > 3 && (
+                    <span className="my-order-more">
+                      +{items.length - 3} more products
                     </span>
+                  )}
+                </div>
+
+                {/* Delivery Address */}
+                <div className="my-order-address">
+                  <FaMapMarkerAlt />
+
+                  <span>
+                    {[
+                      getValue(address, "addressLine", "AddressLine"),
+                      getValue(address, "city", "City"),
+                      getValue(address, "state", "State"),
+                      getValue(address, "postalCode", "PostalCode"),
+                    ]
+                      .filter(Boolean)
+                      .join(", ") || "Delivery address unavailable"}
+                  </span>
+                </div>
+
+                {/* Footer Actions */}
+                <div className="my-order-card-footer">
+                  <span>
+                    {itemCount} Product(s) · {totalQuantity} Item(s)
+                  </span>
+
+                  <div className="my-order-actions">
+                    <Link
+                      to={`/tracker/${orderId}`}
+                      className="track-order-btn"
+                    >
+                      <FaTruck />
+                      Track Order
+                    </Link>
 
                     <button
                       type="button"
@@ -431,266 +451,178 @@ function Order() {
                       View Details
                     </button>
                   </div>
-
                 </div>
-              );
-            })}
-
-          </div>
-        )}
-
+              </div>
+            );
+          })}
+        </div>
       </div>
 
-      {/* =====================================
-          ORDER DETAILS POPUP MODAL
-      ===================================== */}
-
+      {/* Order Details Modal */}
       {selectedOrder && (
         <div
-          className="order-modal-overlay"
-          onClick={closeOrderDetails}
+          className="my-order-modal-overlay"
+          onClick={closeDetails}
         >
           <div
-            className="order-details-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="order-modal-title"
+            className="my-order-modal"
             onClick={(e) => e.stopPropagation()}
           >
-
-            {/* MODAL HEADER */}
-            <div className="order-modal-header">
-
+            <div className="my-order-modal-header">
               <div>
-                <span className="order-modal-tag">
-                  FRESHCART ORDER DETAILS
-                </span>
-
-                <h2 id="order-modal-title">
-                  Order #
-                  {getValue(
-                    selectedOrder,
-                    'orderId',
-                    'OrderId'
-                  )}
-                </h2>
-
-                <p>
-                  {formatDate(
-                    getValue(
-                      selectedOrder,
-                      'orderDate',
-                      'OrderDate'
-                    )
-                  )}
-                </p>
+                <h2>Order Details</h2>
+                <p>Order #{getOrderId(selectedOrder)}</p>
               </div>
 
               <button
                 type="button"
-                className="order-modal-close"
-                onClick={closeOrderDetails}
-                aria-label="Close order details"
+                onClick={closeDetails}
+                className="my-order-modal-close"
               >
                 <FaTimes />
               </button>
-
             </div>
 
-            {/* ORDER STATUS */}
-            <div className="order-modal-status-row">
+            <div className="my-order-modal-body">
+              <div className="modal-order-info">
+                <div>
+                  <span>Order Date</span>
+                  <strong>
+                    {formatDate(
+                      getValue(
+                        selectedOrder,
+                        "orderDate",
+                        "OrderDate"
+                      )
+                    )}
+                  </strong>
+                </div>
 
-              <span>Order Status</span>
+                <div>
+                  <span>Order Status</span>
+                  <strong>{getOrderStatus(selectedOrder)}</strong>
+                </div>
 
-              {(() => {
-                const status = getValue(
-                  selectedOrder,
-                  'orderStatus',
-                  'OrderStatus',
-                  'Pending'
-                );
+                <div>
+                  <span>Total Amount</span>
+                  <strong className="my-order-total">
+                    {formatCurrency(getTotalAmount(selectedOrder))}
+                  </strong>
+                </div>
+              </div>
 
-                return (
-                  <div className={`my-order-status ${getStatusClass(status)}`}>
-                    {getStatusIcon(status)}
-                    <span>{status}</span>
-                  </div>
-                );
-              })()}
-
-            </div>
-
-            {/* PRODUCT DETAILS */}
-            <div className="order-modal-section">
-
-              <h3>
-                <FaShoppingBag />
+              <h3 className="modal-section-title">
                 Ordered Products
               </h3>
 
-              <div className="order-modal-products">
+              <div className="modal-product-list">
+                {getOrderItems(selectedOrder).length > 0 ? (
+                  getOrderItems(selectedOrder).map((item, index) => {
+                    const name = getProductName(item);
+                    const image = getProductImage(item);
+                    const quantity = getValue(
+                      item,
+                      "quantity",
+                      "Quantity",
+                      1
+                    );
+                    const unitPrice = getValue(
+                      item,
+                      "unitPrice",
+                      "UnitPrice",
+                      0
+                    );
+                    const subTotal = getValue(
+                      item,
+                      "subTotal",
+                      "SubTotal",
+                      Number(unitPrice) * Number(quantity)
+                    );
 
-                {getOrderItems(selectedOrder).map((item, index) => {
-                  const product = getProductDetails(item);
-
-                  const itemId = getValue(
-                    item,
-                    'orderItemId',
-                    'OrderItemId',
-                    index
-                  );
-
-                  return (
-                    <div
-                      className="order-modal-product"
-                      key={itemId}
-                    >
-
-                      {/* PRODUCT IMAGE */}
-                      <div className="order-modal-product-image">
-
-                        {product.image ? (
-                          <img
-                            src={product.image}
-                            alt={product.productName}
-                            onError={(e) => {
-                              e.currentTarget.style.display = 'none';
-                            }}
-                          />
+                    return (
+                      <div className="modal-product-row" key={index}>
+                        {image ? (
+                          <img src={image} alt={name} />
                         ) : (
-                          <FaShoppingBag />
+                          <div className="my-order-product-placeholder">
+                            <FaShoppingBag />
+                          </div>
                         )}
 
+                        <div className="modal-product-details">
+                          <strong>{name}</strong>
+                          <span>
+                            {formatCurrency(unitPrice)} × {quantity}
+                          </span>
+                        </div>
+
+                        <strong>{formatCurrency(subTotal)}</strong>
                       </div>
-
-                      {/* PRODUCT INFORMATION */}
-                      <div className="order-modal-product-info">
-
-                        <strong>{product.productName}</strong>
-
-                        <span>
-                          Price: {formatCurrency(product.unitPrice)}
-                        </span>
-
-                        <span>
-                          Quantity: {product.quantity}
-                        </span>
-
-                      </div>
-
-                      {/* ITEM SUBTOTAL */}
-                      <div className="order-modal-item-total">
-
-                        <span>Subtotal</span>
-
-                        <strong>
-                          {formatCurrency(product.subTotal)}
-                        </strong>
-
-                      </div>
-
-                    </div>
-                  );
-                })}
-
-                {getOrderItems(selectedOrder).length === 0 && (
-                  <p className="order-modal-no-items">
-                    No product details are available for this order.
-                  </p>
+                    );
+                  })
+                ) : (
+                  <p>No products found for this order.</p>
                 )}
-
               </div>
 
-            </div>
+              <h3 className="modal-section-title">
+                Delivery Address
+              </h3>
 
-            {/* PRICE SUMMARY */}
-            <div className="order-modal-summary">
+              <div className="modal-delivery-address">
+                <FaMapMarkerAlt />
 
-              <h3>Order Summary</h3>
-
-              {getOrderItems(selectedOrder).map((item, index) => {
-                const product = getProductDetails(item);
-
-                return (
-                  <div className="order-summary-line" key={index}>
-                    <span>
-                      {product.productName} × {product.quantity}
-                    </span>
-
-                    <strong>
-                      {formatCurrency(product.subTotal)}
-                    </strong>
-                  </div>
-                );
-              })}
-
-              <div className="order-summary-divider"></div>
-
-              <div className="order-summary-total">
-                <span>Total Order Amount</span>
-
-                <strong>
-                  {formatCurrency(
+                <p>
+                  {[
                     getValue(
-                      selectedOrder,
-                      'totalAmount',
-                      'TotalAmount',
-                      0
-                    )
-                  )}
+                      getAddress(selectedOrder),
+                      "addressLine",
+                      "AddressLine"
+                    ),
+                    getValue(
+                      getAddress(selectedOrder),
+                      "city",
+                      "City"
+                    ),
+                    getValue(
+                      getAddress(selectedOrder),
+                      "state",
+                      "State"
+                    ),
+                    getValue(
+                      getAddress(selectedOrder),
+                      "postalCode",
+                      "PostalCode"
+                    ),
+                  ]
+                    .filter(Boolean)
+                    .join(", ") || "Delivery address unavailable"}
+                </p>
+              </div>
+
+              <div className="modal-total-row">
+                <span>Order Total</span>
+                <strong>
+                  {formatCurrency(getTotalAmount(selectedOrder))}
                 </strong>
               </div>
 
-            </div>
-
-            {/* DELIVERY ADDRESS */}
-            {(() => {
-              const address =
-                getValue(
-                  selectedOrder,
-                  'address',
-                  'Address',
-                  {}
-                ) || {};
-
-              const addressText = [
-                getValue(address, 'addressLine', 'AddressLine'),
-                getValue(address, 'city', 'City'),
-                getValue(address, 'state', 'State'),
-                getValue(address, 'postalCode', 'PostalCode')
-              ].filter(Boolean).join(', ');
-
-              return addressText ? (
-                <div className="order-modal-delivery">
-
-                  <h3>
-                    <FaMapMarkerAlt />
-                    Delivery Address
-                  </h3>
-
-                  <p>{addressText}</p>
-
-                </div>
-              ) : null;
-            })()}
-
-            {/* MODAL FOOTER */}
-            <div className="order-modal-footer">
-
               <button
                 type="button"
-                onClick={closeOrderDetails}
-                className="order-modal-done-btn"
+                className="modal-track-btn"
+                onClick={() => {
+                  const id = getOrderId(selectedOrder);
+                  closeDetails();
+                  navigate(`/tracker/${id}`);
+                }}
               >
-                Close Details
+                <FaTruck />
+                Track This Order
               </button>
-
             </div>
-
           </div>
         </div>
       )}
-
     </div>
   );
 }

@@ -200,75 +200,51 @@ function Checkout() {
   };
 
   // Place order and navigate to Order Details.
-  const handlePlaceOrder = async () => {
-    if (!userId) {
-      navigate('/login');
-      return;
-    }
+  
+// Continue from Checkout to Payment page.
+const handlePlaceOrder = () => {
+  setError("");
 
-    if (cart.length === 0) {
-      setError('Your cart is empty.');
-      return;
-    }
+  if (!userId) {
+    navigate("/login");
+    return;
+  }
 
-    if (!selectedAddressId) {
-      setError('Please select a delivery address.');
-      return;
-    }
+  if (cart.length === 0) {
+    setError("Your cart is empty.");
+    return;
+  }
 
-    try {
-      setPlacingOrder(true);
-      setError('');
+  if (!selectedAddressId) {
+    setError("Please select a delivery address.");
+    return;
+  }
 
-      const response = await api.post('/Orders', {
-        userId: Number(userId),
-        addressId: Number(selectedAddressId)
-      });
+  // Find the selected address using the existing state variable.
+  const selectedAddress = addresses.find((address) => {
+    const id = address.addressId ?? address.AddressId;
+    return String(id) === String(selectedAddressId);
+  });
 
-      // Support direct and wrapped API responses.
-      const orderData = response.data?.data ?? response.data;
+  if (!selectedAddress) {
+    setError("Selected delivery address was not found. Please select again.");
+    return;
+  }
 
-      const createdOrderId =
-        orderData?.orderId ??
-        orderData?.OrderId ??
-        orderData?.id;
+  const addressId =
+    selectedAddress.addressId ?? selectedAddress.AddressId;
 
-      if (!createdOrderId) {
-        throw new Error(
-          'Order was submitted, but the server did not return an Order ID.'
-        );
-      }
-
-      // ADD NOTIFICATION AFTER SUCCESSFUL ORDER CREATION.
-      addNotification({
-        title: 'Order Placed Successfully',
-        message: `Your order #${createdOrderId} has been placed successfully.`,
-        type: 'order',
-        link: `/order/${createdOrderId}`
-      });
-
-      // Navigate to Order Details page.
-      navigate(`/order/${createdOrderId}`, {
-        state: {
-          orderId: createdOrderId,
-          order: orderData
-        }
-      });
-
-    } catch (err) {
-      console.error('Order placement error:', err);
-
-      setError(
-        err.response?.data?.message ||
-        (typeof err.response?.data === 'string'
-          ? err.response.data
-          : err.message) ||
-        'Unable to place your order. Please try again.'
-      );
-    } finally {
-      setPlacingOrder(false);
-    }
-  };
+  navigate("/payment", {
+    state: {
+      userId: Number(userId),
+      addressId: Number(addressId),
+      address: selectedAddress,
+      subtotal,
+      deliveryFee,
+      grandTotal,
+    },
+  });
+};
 
   // Loading screen.
   if (loading) {
@@ -673,24 +649,14 @@ function Checkout() {
               </div>
 
               <button
-                type="button"
-                className="place-order-btn"
-                onClick={handlePlaceOrder}
-                disabled={
-                  placingOrder ||
-                  !selectedAddressId ||
-                  addresses.length === 0
-                }
-              >
-                {placingOrder ? (
-                  'Placing Order...'
-                ) : (
-                  <>
-                    Place Order
-                    <FaCheckCircle />
-                  </>
-                )}
-              </button>
+  type="button"
+  className="place-order-btn"
+  onClick={handlePlaceOrder}
+  disabled={!selectedAddressId || addresses.length === 0}
+>
+  Continue to Payment
+  <FaCreditCard />
+</button>
 
               <div className="secure-checkout">
                 <FaShieldAlt />
