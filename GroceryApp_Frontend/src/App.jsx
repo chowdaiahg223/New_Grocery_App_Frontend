@@ -1,34 +1,19 @@
+import { Routes, Route } from 'react-router-dom';
 
-import React from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import Navbar from './Components/Navbar';
+import Footer from './Components/Footer';
 
-import Navbar from "./components/Navbar";
-import Footer from "./components/Footer";
+import Login from './Pages/Login';
+import Register from './Pages/Register';
 
-function Home() {
-  return (
-    <div className="container py-5">
-      <h2>Welcome to FreshCart</h2>
-      <p>Fresh groceries delivered to your doorstep.</p>
-    </div>
-  );
-}
-
-function Products() {
-  return <div className="container py-5"><h2>Products Page</h2></div>;
-}
-
-function Cart() {
-  return <div className="container py-5"><h2>Shopping Cart</h2></div>;
-}
-
-function Login() {
-  return <div className="container py-5"><h2>Login Page</h2></div>;
-}
+// Replace these with your existing page imports.
+import Home from './Pages/Home';
+import Products from './Pages/Products';
+import Cart from './Pages/Cart';
 
 function App() {
   return (
-    <BrowserRouter>
+    <>
       <Navbar />
 
       <Routes>
@@ -36,10 +21,11 @@ function App() {
         <Route path="/products" element={<Products />} />
         <Route path="/cart" element={<Cart />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
       </Routes>
 
       <Footer />
-    </BrowserRouter>
+    </>
   );
 }
 
